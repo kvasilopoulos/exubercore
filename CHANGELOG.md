@@ -26,7 +26,7 @@
   multipliers), `radf_wb_ps()` (wild bootstrap of Phillips & Shi 2020) and
   `radf_sb()` (panel sieve bootstrap of Pavlidis et al. 2016). Each returns
   one column per replication. The data-generating processes are ports of
-  exuber 2.0.1's R code, including its fixes to `radf_wb_ps_cv()` and
+  exuber 2.1.0's R code, including its fixes to `radf_wb_ps_cv()` and
   `radf_sb_cv()`.
 - Replications run on `std::thread` workers (`nthreads`, where 0 means every
   hardware thread). Replication i draws from its own xoshiro256** generator
