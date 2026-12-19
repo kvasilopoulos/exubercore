@@ -1,0 +1,135 @@
+// Checks of the simulation routines in sim.hpp: the result depends on the
+// seed only (not on the number of threads), the output has the documented
+// shape, bad arguments throw, and the Monte Carlo ADF distribution has the
+// known right tail. The distributions themselves are checked against the R
+// implementations in exuber's test suite.
+#include "exubercore/radf.hpp"
+#include "exubercore/sim.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+
+int failures = 0;
+
+void check(bool ok, const std::string& what) {
+  std::printf("[%s] %s\n", ok ? " OK " : "FAIL", what.c_str());
+  if (!ok) ++failures;
+}
+
+bool same(const arma::mat& a, const arma::mat& b) {
+  if (a.n_rows != b.n_rows || a.n_cols != b.n_cols) return false;
+  for (arma::uword i = 0; i < a.n_elem; ++i) {
+    const bool both_nan = std::isnan(a(i)) && std::isnan(b(i));
+    if (!both_nan && a(i) != b(i)) return false;
+  }
+  return true;
+}
+
+bool throws(const std::function<void()>& f) {
+  try {
+    f();
+  } catch (const std::invalid_argument&) {
+    return true;
+  }
+  return false;
+}
+
+// A deterministic trending series, so the bootstraps have data to work on.
+arma::vec walk(int n, double drift) {
+  arma::vec y(n);
+  double level = 10.0;
+  for (int t = 0; t < n; ++t) {
+    level += drift + std::sin(0.7 * t) + 0.01 * t;
+    y(t) = level;
+  }
+  return y;
+}
+
+}  // namespace
+
+int main() {
+  using namespace exubercore;
+  const int n = 80, minw = 15;
+
+  // Monte Carlo
+  {
+    const arma::mat a = radf_mc(n, minw, 40, 0, 1, 1);
+    const arma::mat b = radf_mc(n, minw, 40, 0, 1, 4);
+    const arma::mat c = radf_mc(n, minw, 40, 0, 2, 1);
+    check(a.n_rows == 2u * (n - minw) + 3 && a.n_cols == 40u, "radf_mc shape");
+    check(same(a, b), "radf_mc: 1 and 4 threads give the same result");
+    check(!same(a, c), "radf_mc: another seed gives another result");
+    const arma::mat d = radf_mc(n, minw, 40, 2, 1, 3);
+    check(d.n_rows == 2u * (n - minw - 2) + 3 && same(d, radf_mc(n, minw, 40, 2, 1, 1)),
+          "radf_mc with lag 2: shape and thread invariance");
+
+    // The 95% quantile of the full-sample ADF statistic under the null is
+    // -0.08 asymptotically (Phillips, Wu & Yu 2011). With 4000 paths of
+    // length 400 its standard error is about 0.02.
+    const int big_n = 400, reps = 4000;
+    const arma::mat mc = radf_mc(big_n, 40, reps, 0, 2026, 0);
+    arma::vec adf = mc.row(big_n - 40).t();
+    adf = arma::sort(adf);
+    const double q95 = adf(static_cast<arma::uword>(0.95 * reps));
+    std::printf("       ADF 95%% quantile: %.3f\n", q95);
+    check(std::abs(q95 - (-0.08)) < 0.12, "radf_mc: ADF 95% quantile near -0.08");
+  }
+
+  const arma::vec y = walk(n, 0.3);
+
+  // Wild bootstrap (Harvey et al. 2016)
+  for (int dist = 0; dist <= 2; ++dist) {
+    const arma::mat a = radf_wb(y, minw, 30, dist, 5, 1);
+    const arma::mat b = radf_wb(y, minw, 30, dist, 5, 3);
+    check(a.n_rows == 2u * (n - minw) + 3 && same(a, b),
+          "radf_wb dist " + std::to_string(dist) + ": shape and thread invariance");
+  }
+
+  // Wild bootstrap (Phillips & Shi 2020)
+  {
+    const arma::vec phi = {0.4, -0.1};
+    const arma::vec dy = arma::diff(y);
+    const arma::vec eps = dy.head(n - 3) - 0.3;
+    const arma::mat a = radf_wb_ps(y, phi, eps, 0, minw, 2, 30, 8, 1);
+    const arma::mat b = radf_wb_ps(y, phi, eps, 0, minw, 2, 30, 8, 4);
+    check(a.n_rows == 2u * (n - minw - 2) + 3 && same(a, b),
+          "radf_wb_ps: shape and thread invariance");
+    const arma::mat c = radf_wb_ps(y, arma::vec(), eps, 50, minw, 0, 30, 8, 2);
+    check(c.n_rows == 2u * (50 - minw) + 3, "radf_wb_ps with tb = 50 and no lags: shape");
+  }
+
+  // Panel sieve bootstrap (Pavlidis et al. 2016)
+  {
+    const int lag = 1, nc = 3, nres = n - 2 - lag;
+    arma::mat panel(n, nc);
+    for (int j = 0; j < nc; ++j) panel.col(j) = walk(n, 0.1 * (j + 1));
+    arma::mat res(nres, nc), coef(nc, lag + 2), init(nc, lag + 1);
+    for (int j = 0; j < nc; ++j) {
+      const arma::vec dy = arma::diff(panel.col(j));
+      res.col(j) = dy.tail(nres) - arma::mean(dy);
+      coef.row(j) = arma::rowvec({arma::mean(dy), 0.2, -0.05});
+      init(j, 0) = dy(1);  // most recent first
+      init(j, 1) = dy(0);
+    }
+    const arma::mat a = radf_sb(panel, res, coef, init, minw, lag, 30, 3, 1);
+    const arma::mat b = radf_sb(panel, res, coef, init, minw, lag, 30, 3, 4);
+    check(a.n_rows == static_cast<arma::uword>(n - minw - lag) && a.n_cols == 30u && same(a, b),
+          "radf_sb: shape and thread invariance");
+    check(throws([&] { radf_sb(panel, res.rows(1, nres - 1), coef, init, minw, lag, 30, 3, 1); }),
+          "radf_sb: wrong residual length throws");
+  }
+
+  check(throws([&] { radf_mc(n, minw, 0, 0, 1, 1); }), "zero replications throw");
+  check(throws([&] { radf_mc(20, 20, 5, 0, 1, 1); }), "a series too short for min_win throws");
+  check(throws([&] { radf_wb(y, minw, 5, 3, 1, 1); }), "an unknown multiplier throws");
+
+  std::printf("%s\n", failures == 0 ? "all simulation checks passed" : "simulation checks FAILED");
+  return failures == 0 ? 0 : 1;
+}

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(exubercore VERSION 0.3.1 LANGUAGES CXX)
+project(exubercore VERSION 0.4.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -8,8 +8,9 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 find_package(Armadillo REQUIRED)
+find_package(Threads REQUIRED)
 
-add_library(exubercore src/radf.cpp)
+add_library(exubercore src/radf.cpp src/sim.cpp)
 add_library(exubercore::exubercore ALIAS exubercore)
 
 target_include_directories(exubercore PUBLIC
@@ -17,7 +18,7 @@ target_include_directories(exubercore PUBLIC
   $<INSTALL_INTERFACE:include>
   ${ARMADILLO_INCLUDE_DIRS}
 )
-target_link_libraries(exubercore PUBLIC ${ARMADILLO_LIBRARIES})
+target_link_libraries(exubercore PUBLIC ${ARMADILLO_LIBRARIES} Threads::Threads)
 target_compile_features(exubercore PUBLIC cxx_std_17)
 
 option(EXUBERCORE_BUILD_TESTS "Build exubercore's test suite" ON)
@@ -27,6 +28,9 @@ if(EXUBERCORE_BUILD_TESTS)
   target_link_libraries(test_radf PRIVATE exubercore::exubercore)
   add_test(NAME test_radf
     COMMAND test_radf ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/golden)
+  add_executable(test_sim tests/test_sim.cpp)
+  target_link_libraries(test_sim PRIVATE exubercore::exubercore)
+  add_test(NAME test_sim COMMAND test_sim)
 endif()
 
 include(GNUInstallDirs)
