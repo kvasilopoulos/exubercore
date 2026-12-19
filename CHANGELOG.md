@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.1
 
 - `radf()` and `radf_nested()` invert the cross-product matrix of the first
   window with a Cholesky factorisation written out in the library and no
