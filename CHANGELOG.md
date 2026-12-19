@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- `radf()` and `radf_nested()` invert the cross-product matrix of the first
+  window with a Cholesky factorisation written out in the library and no
+  longer call LAPACK's `inv_sympd()`. The simulation loops call `radf()`
+  from several threads at once, and vcpkg's OpenBLAS on Windows is not safe
+  for that: it reported well-conditioned matrices as singular, which broke
+  `radf_mc()` with lags and the lagged bootstraps on Windows. The golden
+  fixtures still agree to 2e-13.
 ## v0.5.0
 
 - Added `radf_gls()` in `radf.hpp`: the recursive Dickey-Fuller statistics
