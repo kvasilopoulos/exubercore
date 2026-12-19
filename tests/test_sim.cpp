@@ -263,6 +263,25 @@ int main() {
       for (int k = 0; k < 11; ++k)
         std::printf("probe step %-6s main %a thread %a %s\n", nm[k], om[k], ot[k], om[k] == ot[k] ? "" : "<<");
     }
+    {
+      auto build = [&](arma::vec& x, arma::vec& d, arma::vec& draw) {
+        x = m.col(1);
+        d = m.col(0) - x;
+        draw.set_size(m.n_rows);
+        for (arma::uword e = 0; e < m.n_rows; ++e) draw(e) = m(e, 0) - m(e, 1);
+      };
+      arma::vec xm, dm, rm, xt, dt, rt;
+      build(xm, dm, rm);
+      std::thread t3([&] { build(xt, dt, rt); });
+      t3.join();
+      std::printf("probe arma x same %d, d same %d, raw d same %d, main d==raw %d, thread d==raw %d\n",
+                  same(xm, xt), same(dm, dt), same(rm, rt), same(dm, rm), same(dt, rt));
+      for (arma::uword e = 0; e < dm.n_elem; ++e)
+        if (dm(e) != dt(e) || dt(e) != rt(e)) {
+          std::printf("probe d[%u] main %a thread %a raw %a\n", static_cast<unsigned>(e), dm(e), dt(e), rt(e));
+          break;
+        }
+    }
     const int ncpu = static_cast<int>(std::thread::hardware_concurrency());
     for (int cpu = 0; cpu < ncpu; ++cpu) {
       for (int rep = 0; rep < 2; ++rep) {
