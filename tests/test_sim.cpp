@@ -13,16 +13,6 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-#include <thread>
-#include <cfenv>
-#include <cstring>
-#if defined(__linux__)
-#include <pthread.h>
-#include <sched.h>
-#endif
-#if defined(__x86_64__) || defined(_M_X64)
-#include <xmmintrin.h>
-#endif
 
 namespace {
 
@@ -65,25 +55,6 @@ arma::vec walk(int n, double drift) {
     y(t) = level;
   }
   return y;
-}
-
-// TEMPORARY probe: the first window of radf() written out, with every intermediate.
-__attribute__((noinline)) void first_window(const arma::mat& m, int start, double* o) {
-  const double* y = m.colptr(0);
-  const double* x = m.colptr(1);
-  double sx = 0, sd = 0, sxx = 0, sxd = 0, sdd = 0;
-  for (int e = 0; e < start; ++e) {
-    const double d = y[e] - x[e];
-    sx += x[e]; sd += d; sxx += x[e] * x[e]; sxd += x[e] * d; sdd += d * d;
-  }
-  const int T = start;
-  o[0] = sx; o[1] = sd; o[2] = sxx; o[3] = sxd; o[4] = sdd;
-  o[5] = sxx - sx * sx / T;
-  o[6] = sxd - sx * sd / T;
-  o[7] = sdd - sd * sd / T;
-  o[8] = o[6] / o[5];
-  o[9] = o[7] - o[8] * o[6];
-  o[10] = o[8] / std::sqrt(o[9] / (T - 2) / o[5]);
 }
 
 }  // namespace
@@ -196,115 +167,6 @@ int run() {
 int main() {
   // Unbuffered, so that a crash still shows how far the checks got.
   std::setvbuf(stdout, nullptr, _IONBF, 0);
-#if defined(__x86_64__) || defined(_M_X64)
-  {  // TEMPORARY probe: floating-point control word on the main thread and a new thread
-    unsigned w = 0;
-    std::thread t([&] { w = _mm_getcsr(); });
-    t.join();
-    std::printf("MXCSR main %#x, new thread %#x, fegetround %d\n", _mm_getcsr(), w, std::fegetround());
-  }
-#endif
-  {  // TEMPORARY probe: thread or call order?
-    using namespace exubercore;
-    const arma::vec y = walk(80, 0.3);
-    const arma::mat a1 = radf_wb(y, 15, 30, 1, 5, 1), a2 = radf_wb(y, 15, 30, 1, 5, 1);
-    const arma::mat b1 = radf_wb(y, 15, 30, 1, 5, 3), b2 = radf_wb(y, 15, 30, 1, 5, 3);
-    std::printf("probe a1==a2 %d, b1==b2 %d, a1==b1 %d\n", same(a1, a2), same(b1, b2), same(a1, b1));
-    arma::mat m(79, 2);
-    for (int t = 1; t < 80; ++t) { m(t - 1, 0) = y(t); m(t - 1, 1) = y(t - 1); }
-    const arma::vec r_main = radf(m, 15, 0);
-    arma::vec r_thr;
-    std::thread t([&] { r_thr = radf(m, 15, 0); });
-    t.join();
-    std::printf("probe radf main==thread %d\n", same(r_main, r_thr));
-#if defined(__linux__)
-    std::printf("probe compiler %s\n", __VERSION__);
-    if (FILE* f = std::fopen("/proc/cpuinfo", "r")) {
-      char line[512];
-      while (std::fgets(line, sizeof line, f)) {
-        if (std::strncmp(line, "model name", 10) == 0 || std::strncmp(line, "processor", 9) == 0 ||
-            std::strncmp(line, "microcode", 9) == 0)
-          std::printf("probe %s", line);
-      }
-      std::fclose(f);
-    }
-    {
-      auto dump = [](const char* who, const std::fenv_t& e) {
-        const unsigned char* b = reinterpret_cast<const unsigned char*>(&e);
-        std::printf("probe fenv %s:", who);
-        for (unsigned k = 0; k < sizeof e; ++k) std::printf(" %02x", b[k]);
-        std::printf("\n");
-      };
-      std::fenv_t em, et;
-      std::fegetenv(&em);
-      dump("main", em);
-      unsigned short cw_main = 0, cw_thr = 0;
-      __asm__ volatile("fnstcw %0" : "=m"(cw_main));
-      arma::vec r_dfl, r_copy;
-      std::thread t1([&] {
-        std::fegetenv(&et);
-        __asm__ volatile("fnstcw %0" : "=m"(cw_thr));
-        std::fesetenv(FE_DFL_ENV);
-        r_dfl = radf(m, 15, 0);
-        std::fesetenv(&em);
-        r_copy = radf(m, 15, 0);
-      });
-      t1.join();
-      dump("thread", et);
-      std::printf("probe x87 cw main %#x thread %#x; thread after FE_DFL_ENV same %d, after main env same %d\n",
-                  cw_main, cw_thr, same(r_dfl, r_main), same(r_copy, r_main));
-    }
-    {
-      double om[11], ot[11];
-      first_window(m, 15, om);
-      std::thread t2([&] { first_window(m, 15, ot); });
-      t2.join();
-      const char* nm[11] = {"sx", "sd", "sxx", "sxd", "sdd", "sxx_c", "sxd_c", "sdd_c", "gamma", "ssr", "t"};
-      for (int k = 0; k < 11; ++k)
-        std::printf("probe step %-6s main %a thread %a %s\n", nm[k], om[k], ot[k], om[k] == ot[k] ? "" : "<<");
-    }
-    {
-      auto build = [&](arma::vec& x, arma::vec& d, arma::vec& draw) {
-        x = m.col(1);
-        d = m.col(0) - x;
-        draw.set_size(m.n_rows);
-        for (arma::uword e = 0; e < m.n_rows; ++e) draw(e) = m(e, 0) - m(e, 1);
-      };
-      arma::vec xm, dm, rm, xt, dt, rt;
-      build(xm, dm, rm);
-      std::thread t3([&] { build(xt, dt, rt); });
-      t3.join();
-      std::printf("probe arma x same %d, d same %d, raw d same %d, main d==raw %d, thread d==raw %d\n",
-                  same(xm, xt), same(dm, dt), same(rm, rt), same(dm, rm), same(dt, rt));
-      for (arma::uword e = 0; e < dm.n_elem; ++e)
-        if (dm(e) != dt(e) || dt(e) != rt(e)) {
-          std::printf("probe d[%u] main %a thread %a raw %a\n", static_cast<unsigned>(e), dm(e), dt(e), rt(e));
-          break;
-        }
-    }
-    const int ncpu = static_cast<int>(std::thread::hardware_concurrency());
-    for (int cpu = 0; cpu < ncpu; ++cpu) {
-      for (int rep = 0; rep < 2; ++rep) {
-        arma::vec r;
-        int ran_on = -1;
-        std::thread th([&] {
-          cpu_set_t set;
-          CPU_ZERO(&set);
-          CPU_SET(cpu, &set);
-          pthread_setaffinity_np(pthread_self(), sizeof set, &set);
-          ran_on = sched_getcpu();
-          r = radf(m, 15, 0);
-        });
-        th.join();
-        std::printf("probe pinned cpu %d (ran on %d) rep %d: same as main %d, r(0) %.17g\n", cpu,
-                    ran_on, rep, same(r, r_main), r(0));
-      }
-    }
-#endif
-    for (int k = 0; k < 4; ++k) {
-      std::printf("probe col %d: a1 %.17g b1 %.17g\n", k, a1(0, k), b1(0, k));
-    }
-  }
   try {
     return run();
   } catch (const std::exception& e) {
