@@ -9,11 +9,14 @@ returns an `arma::vec`.
 The core routine is `exubercore::radf()` (see
 [include/exubercore/radf.hpp](include/exubercore/radf.hpp)), extracted
 unchanged from `rls_gsadf()` in `exuber`, together with `radf_nested()` for
-the critical-value tables. [include/exubercore/sim.hpp](include/exubercore/sim.hpp)
+the critical-value tables and `radf_gls()`, the no-intercept statistic of
+the time-transformed and sign-based tests. [include/exubercore/sim.hpp](include/exubercore/sim.hpp)
 runs the simulations behind Monte Carlo and bootstrap critical values:
 `radf_mc()` (random walk under the null), `radf_wb()` (wild bootstrap of
 Harvey et al. 2016), `radf_wb_ps()` (wild bootstrap of Phillips & Shi 2020)
-and `radf_sb()` (panel sieve bootstrap of Pavlidis et al. 2016). Each
+`radf_sb()` (panel sieve bootstrap of Pavlidis et al. 2016) and
+`radf_gls_mc()` (random walk, cumulated signs or demeaned signs, for
+`radf_gls()`). Each
 replication has its own random-number stream, so a seed gives the same
 result on any number of threads and with any compiler. Date-stamping and
 the bubble DGP simulators remain in the host language of each binding.

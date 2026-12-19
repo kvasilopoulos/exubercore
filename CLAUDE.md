@@ -2,9 +2,10 @@
 
 A standalone C++ library around one routine, `exubercore::radf()`, the
 recursive least-squares ADF, SADF, GSADF and BSADF statistic (Phillips, Shi
-& Yu 2015). `radf_nested()` serves the critical-value tables, and `sim.hpp`
-holds the simulation loops behind the Monte Carlo and bootstrap critical
-values. It uses Armadillo and the standard library only and has no R or
+& Yu 2015). `radf_nested()` serves the critical-value tables, `radf_gls()`
+is the no-intercept statistic of the time-transformed and sign-based tests
+(since v0.5.0), and `sim.hpp` holds the simulation loops behind the Monte
+Carlo and bootstrap critical values. It uses Armadillo and the standard library only and has no R or
 Python dependency.
 [exuber](../exuber) calls it through Rcpp, and [pyexuber](../pyexuber) calls
 it through pybind11, fetching it with CMake `FetchContent` at a pinned tag.
@@ -45,7 +46,11 @@ v0.1.0 scope note had deferred them. They moved here because the per-path
 overhead of R and Python dominated at small n, and because threads in C++
 start in microseconds where R's future workers take seconds. Both
 bindings now share one implementation and, for the same seed, give the
-same numbers.
+same numbers. v0.5.0 added `radf_gls()` and its Monte Carlo
+`radf_gls_mc()` for the same reason: the R and Python versions built the
+whole (start, end) grid as n x n matrices for every replication, and the
+critical values of the sign-based and time-transformed tests took minutes
+at n = 800.
 
 What a binding still does itself: argument checks and defaults, the
 deterministic fits that feed a bootstrap (the null AR fit of
