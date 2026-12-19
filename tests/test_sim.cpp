@@ -180,6 +180,23 @@ int main() {
     std::printf("MXCSR main %#x, new thread %#x, fegetround %d\n", _mm_getcsr(), w, std::fegetround());
   }
 #endif
+  {  // TEMPORARY probe: thread or call order?
+    using namespace exubercore;
+    const arma::vec y = walk(80, 0.3);
+    const arma::mat a1 = radf_wb(y, 15, 30, 1, 5, 1), a2 = radf_wb(y, 15, 30, 1, 5, 1);
+    const arma::mat b1 = radf_wb(y, 15, 30, 1, 5, 3), b2 = radf_wb(y, 15, 30, 1, 5, 3);
+    std::printf("probe a1==a2 %d, b1==b2 %d, a1==b1 %d\n", same(a1, a2), same(b1, b2), same(a1, b1));
+    arma::mat m(79, 2);
+    for (int t = 1; t < 80; ++t) { m(t - 1, 0) = y(t); m(t - 1, 1) = y(t - 1); }
+    const arma::vec r_main = radf(m, 15, 0);
+    arma::vec r_thr;
+    std::thread t([&] { r_thr = radf(m, 15, 0); });
+    t.join();
+    std::printf("probe radf main==thread %d\n", same(r_main, r_thr));
+    for (int k = 0; k < 4; ++k) {
+      std::printf("probe col %d: a1 %.17g b1 %.17g\n", k, a1(0, k), b1(0, k));
+    }
+  }
   try {
     return run();
   } catch (const std::exception& e) {
