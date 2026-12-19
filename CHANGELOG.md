@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.5.0
+
+- Added `radf_gls()` in `radf.hpp`: the recursive Dickey-Fuller statistics
+  without an intercept, on a series demeaned by its first observation. It is
+  the statistic of the time-transformed test (Kurozumi, Skrobotov & Tsarev
+  2024) and, on cumulated signs, of the sign-based tests (Harvey, Leybourne
+  & Zu 2020). It returns the layout of `radf()`. It is a port of exuber's R
+  `gls_dfstat_grid()`, whose output on four series (a random walk, a sign
+  and a demeaned sign series, and a series whose flat start makes the early
+  windows invalid) is frozen in `tests/fixtures/golden/gls_*`. The port
+  agrees with them to 5e-15.
+- Added `radf_gls_mc()` in `sim.hpp`: its Monte Carlo under a random walk,
+  on the series itself or on its cumulated or recursively demeaned signs.
+  It follows the seeding and threading rules of v0.4.0. At n = 400 the 95%
+  SADF quantiles are 2.71 and 2.76, against the asymptotic 2.626
+  (Whitehouse 2019) and 2.734 (Harvey, Leybourne & Zu 2020, Table 1).
+
 ## v0.4.0
 
 - Added `sim.hpp` with the simulation loops of the Monte Carlo and bootstrap

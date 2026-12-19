@@ -126,6 +126,31 @@ int main() {
           "radf_sb: wrong residual length throws");
   }
 
+  {  // radf_gls_mc: thread invariance, shape, and the published right tails
+    for (int tr = 0; tr <= 2; ++tr) {
+      const arma::mat a = radf_gls_mc(n, minw, 40, tr, 5, 1);
+      const arma::mat b = radf_gls_mc(n, minw, 40, tr, 5, 4);
+      check(a.n_rows == 2u * (n - minw) + 3 && a.n_cols == 40u && same(a, b),
+            "radf_gls_mc transform " + std::to_string(tr) + ": shape and thread invariance");
+    }
+    // SADF 95% quantiles at minw/n = 0.1 against the asymptotic values:
+    // 2.626 for the GLS-demeaned statistic (Whitehouse 2019) and 2.734 for
+    // sPWY (Harvey, Leybourne & Zu 2020, Table 1). n = 400 is finite, so the
+    // bounds are loose.
+    const int nn = 400, mw = 40, reps = 2000;
+    const double asy[] = {2.626, 2.734};
+    for (int tr = 0; tr <= 1; ++tr) {
+      const arma::mat m = radf_gls_mc(nn, mw, reps, tr, 11, 0);
+      arma::rowvec sadf = m.row(nn - mw + 1);
+      const double q95 = arma::as_scalar(arma::quantile(sadf, arma::vec{0.95}));
+      check(std::abs(q95 - asy[tr]) < 0.25,
+            "radf_gls_mc transform " + std::to_string(tr) + ": SADF 95% quantile " +
+                std::to_string(q95) + " near " + std::to_string(asy[tr]));
+    }
+    check(throws([&] { radf_gls_mc(n, minw, 5, 3, 1, 1); }), "radf_gls_mc: an unknown transform throws");
+    check(throws([&] { radf_gls_mc(20, 19, 5, 0, 1, 1); }), "radf_gls_mc: min_win >= n - 1 throws");
+  }
+
   check(throws([&] { radf_mc(n, minw, 0, 0, 1, 1); }), "zero replications throw");
   check(throws([&] { radf_mc(20, 20, 5, 0, 1, 1); }), "a series too short for min_win throws");
   check(throws([&] { radf_wb(y, minw, 5, 3, 1, 1); }), "an unknown multiplier throws");
