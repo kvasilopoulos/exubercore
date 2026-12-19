@@ -209,6 +209,32 @@ int main() {
       }
       std::fclose(f);
     }
+    {
+      auto dump = [](const char* who, const std::fenv_t& e) {
+        const unsigned char* b = reinterpret_cast<const unsigned char*>(&e);
+        std::printf("probe fenv %s:", who);
+        for (unsigned k = 0; k < sizeof e; ++k) std::printf(" %02x", b[k]);
+        std::printf("\n");
+      };
+      std::fenv_t em, et;
+      std::fegetenv(&em);
+      dump("main", em);
+      unsigned short cw_main = 0, cw_thr = 0;
+      __asm__ volatile("fnstcw %0" : "=m"(cw_main));
+      arma::vec r_dfl, r_copy;
+      std::thread t1([&] {
+        std::fegetenv(&et);
+        __asm__ volatile("fnstcw %0" : "=m"(cw_thr));
+        std::fesetenv(FE_DFL_ENV);
+        r_dfl = radf(m, 15, 0);
+        std::fesetenv(&em);
+        r_copy = radf(m, 15, 0);
+      });
+      t1.join();
+      dump("thread", et);
+      std::printf("probe x87 cw main %#x thread %#x; thread after FE_DFL_ENV same %d, after main env same %d\n",
+                  cw_main, cw_thr, same(r_dfl, r_main), same(r_copy, r_main));
+    }
     const int ncpu = static_cast<int>(std::thread::hardware_concurrency());
     for (int cpu = 0; cpu < ncpu; ++cpu) {
       for (int rep = 0; rep < 2; ++rep) {
