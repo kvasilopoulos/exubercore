@@ -27,7 +27,12 @@ bool same(const arma::mat& a, const arma::mat& b) {
   if (a.n_rows != b.n_rows || a.n_cols != b.n_cols) return false;
   for (arma::uword i = 0; i < a.n_elem; ++i) {
     const bool both_nan = std::isnan(a(i)) && std::isnan(b(i));
-    if (!both_nan && a(i) != b(i)) return false;
+    if (!both_nan && a(i) != b(i)) {
+      std::printf("       first difference at element %u (row %u, column %u): %.17g vs %.17g\n",
+                  static_cast<unsigned>(i), static_cast<unsigned>(i % a.n_rows),
+                  static_cast<unsigned>(i / a.n_rows), a(i), b(i));
+      return false;
+    }
   }
   return true;
 }
@@ -54,7 +59,7 @@ arma::vec walk(int n, double drift) {
 
 }  // namespace
 
-int main() {
+int run() {
   using namespace exubercore;
   const int n = 80, minw = 15;
 
@@ -157,4 +162,15 @@ int main() {
 
   std::printf("%s\n", failures == 0 ? "all simulation checks passed" : "simulation checks FAILED");
   return failures == 0 ? 0 : 1;
+}
+
+int main() {
+  // Unbuffered, so that a crash still shows how far the checks got.
+  std::setvbuf(stdout, nullptr, _IONBF, 0);
+  try {
+    return run();
+  } catch (const std::exception& e) {
+    std::printf("uncaught exception: %s\n", e.what());
+    return 1;
+  }
 }
