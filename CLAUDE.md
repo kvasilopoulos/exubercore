@@ -45,8 +45,8 @@ Monte Carlo, wild bootstrap and sieve bootstrap critical values
 v0.1.0 scope note had deferred them. They moved here because the per-path
 overhead of R and Python dominated at small n, and because threads in C++
 start in microseconds where R's future workers take seconds. Both
-bindings now share one implementation and, for the same seed, give the
-same numbers. v0.5.0 added `radf_gls()` and its Monte Carlo
+bindings now share one implementation and, given the same seed here,
+give the same numbers. v0.5.0 added `radf_gls()` and its Monte Carlo
 `radf_gls_mc()` for the same reason: the R and Python versions built the
 whole (start, end) grid as n x n matrices for every replication, and the
 critical values of the sign-based and time-transformed tests took minutes
