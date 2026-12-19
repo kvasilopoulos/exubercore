@@ -15,6 +15,11 @@
 #include <vector>
 #include <thread>
 #include <cfenv>
+#include <cstring>
+#if defined(__linux__)
+#include <pthread.h>
+#include <sched.h>
+#endif
 #if defined(__x86_64__) || defined(_M_X64)
 #include <xmmintrin.h>
 #endif
@@ -193,6 +198,36 @@ int main() {
     std::thread t([&] { r_thr = radf(m, 15, 0); });
     t.join();
     std::printf("probe radf main==thread %d\n", same(r_main, r_thr));
+#if defined(__linux__)
+    std::printf("probe compiler %s\n", __VERSION__);
+    if (FILE* f = std::fopen("/proc/cpuinfo", "r")) {
+      char line[512];
+      while (std::fgets(line, sizeof line, f)) {
+        if (std::strncmp(line, "model name", 10) == 0 || std::strncmp(line, "processor", 9) == 0 ||
+            std::strncmp(line, "microcode", 9) == 0)
+          std::printf("probe %s", line);
+      }
+      std::fclose(f);
+    }
+    const int ncpu = static_cast<int>(std::thread::hardware_concurrency());
+    for (int cpu = 0; cpu < ncpu; ++cpu) {
+      for (int rep = 0; rep < 2; ++rep) {
+        arma::vec r;
+        int ran_on = -1;
+        std::thread th([&] {
+          cpu_set_t set;
+          CPU_ZERO(&set);
+          CPU_SET(cpu, &set);
+          pthread_setaffinity_np(pthread_self(), sizeof set, &set);
+          ran_on = sched_getcpu();
+          r = radf(m, 15, 0);
+        });
+        th.join();
+        std::printf("probe pinned cpu %d (ran on %d) rep %d: same as main %d, r(0) %.17g\n", cpu,
+                    ran_on, rep, same(r, r_main), r(0));
+      }
+    }
+#endif
     for (int k = 0; k < 4; ++k) {
       std::printf("probe col %d: a1 %.17g b1 %.17g\n", k, a1(0, k), b1(0, k));
     }
