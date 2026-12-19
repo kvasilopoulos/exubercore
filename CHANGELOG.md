@@ -9,6 +9,13 @@
   for that: it reported well-conditioned matrices as singular, which broke
   `radf_mc()` with lags and the lagged bootstraps on Windows. The golden
   fixtures still agree to 2e-13.
+- The library is compiled with `-ffp-contract=off` under GCC and Clang. On
+  targets with FMA (Ubuntu's amd64v3 builds default to x86-64-v3) the
+  compiler fused multiply-adds on some vectorised code paths and not on
+  others, and the choice depended on buffer alignment. The last bit of
+  `radf()` then depended on the thread that ran it, and the simulation
+  results on the thread count.
+
 ## v0.5.0
 
 - Added `radf_gls()` in `radf.hpp`: the recursive Dickey-Fuller statistics
