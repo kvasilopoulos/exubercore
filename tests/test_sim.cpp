@@ -13,6 +13,11 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <thread>
+#include <cfenv>
+#if defined(__x86_64__) || defined(_M_X64)
+#include <xmmintrin.h>
+#endif
 
 namespace {
 
@@ -167,6 +172,14 @@ int run() {
 int main() {
   // Unbuffered, so that a crash still shows how far the checks got.
   std::setvbuf(stdout, nullptr, _IONBF, 0);
+#if defined(__x86_64__) || defined(_M_X64)
+  {  // TEMPORARY probe: floating-point control word on the main thread and a new thread
+    unsigned w = 0;
+    std::thread t([&] { w = _mm_getcsr(); });
+    t.join();
+    std::printf("MXCSR main %#x, new thread %#x, fegetround %d\n", _mm_getcsr(), w, std::fegetround());
+  }
+#endif
   try {
     return run();
   } catch (const std::exception& e) {
