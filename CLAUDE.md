@@ -1,8 +1,11 @@
 # exubercore
 
-A standalone C++ library with one public routine, `exubercore::radf()`, the
+A standalone C++ library around one routine, `exubercore::radf()`, the
 recursive least-squares ADF, SADF, GSADF and BSADF statistic (Phillips, Shi
-& Yu 2015). It uses Armadillo only and has no R or Python dependency.
+& Yu 2015). `radf_nested()` serves the critical-value tables, and `sim.hpp`
+holds the simulation loops behind the Monte Carlo and bootstrap critical
+values. It uses Armadillo and the standard library only and has no R or
+Python dependency.
 [exuber](../exuber) calls it through Rcpp, and [pyexuber](../pyexuber) calls
 it through pybind11, fetching it with CMake `FetchContent` at a pinned tag.
 It is the shared numerical core of the two packages and is not meant to be
@@ -33,14 +36,32 @@ The tests use 1e-9 for `lag > 0` and 1e-12 for the closed-form `lag == 0`
 path. The golden fixtures are in `tests/fixtures/golden/`, frozen from
 `rls_gsadf()` in `exuber`, and CHANGELOG.md records where they came from.
 
-## Scope: what is deliberately not here
+## Scope
 
-Critical values from Monte Carlo, wild bootstrap and sieve bootstrap,
-date-stamping and the bubble DGP simulators are driven by random number
-generators and call `radf()` many times. They are not part of the routine
-itself, so they stay in the host language of each binding (R for `exuber`,
-and Python for `pyexuber`). Do not add them to this library. The decision
-was made on purpose (see the "Scope note" in CHANGELOG.md).
+Since v0.4.0 (2026-12-19) the library also runs the simulation loops of the
+Monte Carlo, wild bootstrap and sieve bootstrap critical values
+(`sim.hpp`): `radf_mc()`, `radf_wb()`, `radf_wb_ps()` and `radf_sb()`. The
+v0.1.0 scope note had deferred them. They moved here because the per-path
+overhead of R and Python dominated at small n, and because threads in C++
+start in microseconds where R's future workers take seconds. Both
+bindings now share one implementation and, for the same seed, give the
+same numbers.
+
+What a binding still does itself: argument checks and defaults, the
+deterministic fits that feed a bootstrap (the null AR fit of
+`radf_wb_ps()`, the sieve regressions of `radf_sb()`, lag selection),
+turning its own seed into the `uint64` seed passed here, and the quantiles.
+Date-stamping and the bubble DGP simulators stay in the host language.
+
+Rules for the simulation code:
+- Each replication draws from its own generator, seeded from
+  `(seed, replication)`. Never share a generator across replications, or the
+  result starts to depend on the thread count. `test_sim` checks this.
+- Use the `Rng` class in `src/sim.cpp`, never `<random>` distributions:
+  their output differs across standard libraries, which would break the
+  match between exuber and pyexuber.
+- Nothing inside a worker may call into R or Python, print, or touch shared
+  state. Exceptions are caught per thread and rethrown on the caller.
 
 ## Methodology record: `../docs/`
 
@@ -61,7 +82,7 @@ tag, and each downstream binding consumes it by pinning that tag in its
 behaviour of `radf()` means bumping the pin in both `exuber/src/` (Rcpp glue)
 and `pyexuber/` (pybind11 glue), so check both before treating a core change
 as finished, as the root `CLAUDE.md` says. There is no deprecation cycle yet.
-The library is pre-1.0, exports a single function and has no consumers
+The library is pre-1.0 and has no consumers
 outside the two bindings in this workspace, so a breaking change needs only
 the pin bumped everywhere and no compatibility shim.
 

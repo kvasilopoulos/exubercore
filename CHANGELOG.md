@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.4.0
+
+- Added `sim.hpp` with the simulation loops of the Monte Carlo and bootstrap
+  critical values, which the bindings used to run in R and Python:
+  `radf_mc()` (driftless random walk), `radf_wb()` (wild bootstrap of Harvey,
+  Leybourne, Sollis & Taylor 2016, with normal, Rademacher or Hafner 2020
+  multipliers), `radf_wb_ps()` (wild bootstrap of Phillips & Shi 2020) and
+  `radf_sb()` (panel sieve bootstrap of Pavlidis et al. 2016). Each returns
+  one column per replication. The data-generating processes are ports of
+  exuber 2.0.1's R code, including its fixes to `radf_wb_ps_cv()` and
+  `radf_sb_cv()`.
+- Replications run on `std::thread` workers (`nthreads`, where 0 means every
+  hardware thread). Replication i draws from its own xoshiro256** generator
+  seeded from `(seed, i)`, so the result depends on the seed only. Normal
+  and uniform draws are computed by the library and not by `<random>`, so
+  the same seed gives the same numbers with every compiler and standard
+  library.
+- The library now links `Threads::Threads`, and `test_sim` checks thread
+  invariance, output shapes, argument errors and the Monte Carlo ADF tail.
+- This reverses the v0.1.0 scope note that left these loops in the bindings.
+
 ## v0.3.1
 
 - This release fixes a precision problem in the closed-form SSR introduced in

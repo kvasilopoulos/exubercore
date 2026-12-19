@@ -6,14 +6,17 @@ Yu (2015). These are the statistics behind the `exuber` R package. The
 library has no R or Python dependency: it takes an Armadillo matrix and
 returns an `arma::vec`.
 
-At present it contains one routine, `exubercore::radf()` (see
-[include/exubercore/radf.hpp](include/exubercore/radf.hpp)), together with
-`radf_nested()` for simulating critical values. `radf()` is the costly
-numerical core, extracted unchanged from `rls_gsadf()` in `exuber`. Monte
-Carlo and bootstrap critical values, date-stamping and the DGP simulators
-are driven by random number generators and call this routine many times.
-They remain in the host language of each downstream binding (see the
-CHANGELOG).
+The core routine is `exubercore::radf()` (see
+[include/exubercore/radf.hpp](include/exubercore/radf.hpp)), extracted
+unchanged from `rls_gsadf()` in `exuber`, together with `radf_nested()` for
+the critical-value tables. [include/exubercore/sim.hpp](include/exubercore/sim.hpp)
+runs the simulations behind Monte Carlo and bootstrap critical values:
+`radf_mc()` (random walk under the null), `radf_wb()` (wild bootstrap of
+Harvey et al. 2016), `radf_wb_ps()` (wild bootstrap of Phillips & Shi 2020)
+and `radf_sb()` (panel sieve bootstrap of Pavlidis et al. 2016). Each
+replication has its own random-number stream, so a seed gives the same
+result on any number of threads and with any compiler. Date-stamping and
+the bubble DGP simulators remain in the host language of each binding.
 
 ## Build
 
