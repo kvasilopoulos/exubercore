@@ -67,6 +67,25 @@ arma::vec walk(int n, double drift) {
   return y;
 }
 
+// TEMPORARY probe: the first window of radf() written out, with every intermediate.
+__attribute__((noinline)) void first_window(const arma::mat& m, int start, double* o) {
+  const double* y = m.colptr(0);
+  const double* x = m.colptr(1);
+  double sx = 0, sd = 0, sxx = 0, sxd = 0, sdd = 0;
+  for (int e = 0; e < start; ++e) {
+    const double d = y[e] - x[e];
+    sx += x[e]; sd += d; sxx += x[e] * x[e]; sxd += x[e] * d; sdd += d * d;
+  }
+  const int T = start;
+  o[0] = sx; o[1] = sd; o[2] = sxx; o[3] = sxd; o[4] = sdd;
+  o[5] = sxx - sx * sx / T;
+  o[6] = sxd - sx * sd / T;
+  o[7] = sdd - sd * sd / T;
+  o[8] = o[6] / o[5];
+  o[9] = o[7] - o[8] * o[6];
+  o[10] = o[8] / std::sqrt(o[9] / (T - 2) / o[5]);
+}
+
 }  // namespace
 
 int run() {
@@ -234,6 +253,15 @@ int main() {
       dump("thread", et);
       std::printf("probe x87 cw main %#x thread %#x; thread after FE_DFL_ENV same %d, after main env same %d\n",
                   cw_main, cw_thr, same(r_dfl, r_main), same(r_copy, r_main));
+    }
+    {
+      double om[11], ot[11];
+      first_window(m, 15, om);
+      std::thread t2([&] { first_window(m, 15, ot); });
+      t2.join();
+      const char* nm[11] = {"sx", "sd", "sxx", "sxd", "sdd", "sxx_c", "sxd_c", "sdd_c", "gamma", "ssr", "t"};
+      for (int k = 0; k < 11; ++k)
+        std::printf("probe step %-6s main %a thread %a %s\n", nm[k], om[k], ot[k], om[k] == ot[k] ? "" : "<<");
     }
     const int ncpu = static_cast<int>(std::thread::hardware_concurrency());
     for (int cpu = 0; cpu < ncpu; ++cpu) {
