@@ -20,14 +20,6 @@ target_include_directories(exubercore PUBLIC
 )
 target_link_libraries(exubercore PUBLIC ${ARMADILLO_LIBRARIES} Threads::Threads)
 target_compile_features(exubercore PUBLIC cxx_std_17)
-# GCC and Clang fuse a*b + c into one FMA instruction when the target has FMA
-# (Ubuntu's amd64v3 builds default to x86-64-v3). Which sums are fused then
-# depends on the vectorised code path, which depends on buffer alignment, so
-# the last bit of radf() changed with the thread that ran it. Keeping every
-# operation separately rounded makes the results independent of the thread.
-if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-  target_compile_options(exubercore PRIVATE -ffp-contract=off)
-endif()
 
 option(EXUBERCORE_BUILD_TESTS "Build exubercore's test suite" ON)
 if(EXUBERCORE_BUILD_TESTS)
