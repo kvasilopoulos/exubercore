@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.5.2
+
+- `radf.cpp` and `sim.cpp` turn off floating-point contraction with
+  `#pragma GCC optimize("fp-contract=off")` at the top of the file, in place
+  of the `-ffp-contract=off` compile option of v0.5.1. The option reached
+  only CMake builds, and R CMD check rejects it as a non-portable flag in a
+  package's Makevars, so exuber's build fused multiply-adds on FMA targets.
+  The pragma travels with the source. With it, GCC compiles both files to
+  the same machine code as with the option.
+
 ## v0.5.1
 
 - `radf()` and `radf_nested()` invert the cross-product matrix of the first
