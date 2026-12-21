@@ -116,6 +116,35 @@ bool run_gls_case(const std::string& fixtures_dir, const std::string& name) {
   return ok;
 }
 
+// radf_wls() against its wls_* fixtures, frozen from exuber's R
+// wls_dfstat_grid() with sigma2 from its kernel_spot_vol().
+bool run_wls_case(const std::string& fixtures_dir, const std::string& name) {
+  auto input_rows = read_csv_matrix(fixtures_dir + "/" + name + "_input.csv");
+  auto sigma2_rows = read_csv_matrix(fixtures_dir + "/" + name + "_sigma2.csv");
+  auto params_rows = read_csv_matrix(fixtures_dir + "/" + name + "_params.csv");
+  auto output_rows = read_csv_matrix(fixtures_dir + "/" + name + "_output.csv");
+  arma::vec y(input_rows.size()), sigma2(sigma2_rows.size());
+  for (size_t i = 0; i < input_rows.size(); ++i) y(i) = input_rows[i][0];
+  for (size_t i = 0; i < sigma2_rows.size(); ++i) sigma2(i) = sigma2_rows[i][0];
+  const int min_win = static_cast<int>(params_rows[0][0]);
+  arma::vec actual = exubercore::radf_wls(y, sigma2, min_win);
+
+  bool ok = actual.n_elem == output_rows.size();
+  double worst = 0.0;
+  for (arma::uword i = 0; ok && i < actual.n_elem; ++i) {
+    const double a = actual(i), e = output_rows[i][0];
+    if (std::isnan(e) || std::isinf(e)) {
+      ok = std::isnan(e) ? std::isnan(a) : a == e;
+    } else {
+      worst = std::max(worst, std::fabs(a - e));
+    }
+  }
+  ok = ok && worst < 1e-9;
+  std::printf("[%s] %s: max_abs_diff=%.3e (n=%zu, min_win=%d)\n", ok ? "PASS" : "FAIL",
+              name.c_str(), worst, (size_t)y.n_elem, min_win);
+  return ok;
+}
+
 } // namespace
 
 // radf_nested() must agree with radf() run separately on every prefix of
@@ -185,6 +214,10 @@ int main(int argc, char** argv) {
 
   for (const char* c : {"gls_rw", "gls_sign", "gls_sign_dm", "gls_flat"}) {
     all_ok &= run_gls_case(fixtures_dir, c);
+  }
+
+  for (const char* c : {"wls_rw", "wls_break", "wls_flat"}) {
+    all_ok &= run_wls_case(fixtures_dir, c);
   }
 
   all_ok &= run_nested_case(0, 6, 200);
