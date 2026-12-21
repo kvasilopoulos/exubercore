@@ -12,6 +12,8 @@
 // The quant_* fixtures freeze the statistic paths of exuber's R
 // monitor_quantile() (quantreg's rq.fit(method = "br") on every window) for
 // quantile_stat_path(): <name>_params.csv holds min_win, tau and qpsy.
+// quant_qpwy_ties is a bootstrap resample, whose repeated differences put
+// three or more points on one line; v0.7.0 stopped early on four windows.
 #include "exubercore/radf.hpp"
 #include "exubercore/sim.hpp"
 
@@ -248,7 +250,7 @@ int main(int argc, char** argv) {
   }
 
   for (const char* c : {"quant_qpwy_rw", "quant_qpsy_rw", "quant_qpsy_bubble", "quant_qpwy_t3",
-                        "quant_qpsy_t3"}) {
+                        "quant_qpsy_t3", "quant_qpwy_ties"}) {
     all_ok &= run_quant_case(fixtures_dir, c);
   }
 

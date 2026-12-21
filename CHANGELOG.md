@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- `quantile_stat_path()` and `quantile_boundary_boot()` could stop at a line
+  that is not the quantile-regression solution when three or more points lie
+  on it. Tied first differences cause this, and a bootstrap resample always
+  has them. In 57,000 resampled windows, v0.7.0 returned a slope of exactly 1
+  with a higher check loss than quantreg's in 9; none changed the maximum of
+  a path. The solver now also tests a rotation about every point on the line
+  when it stops, which proves optimality, and all 57,000 windows agree with
+  `rq.fit()` to 1e-13. The new fixture `quant_qpwy_ties` is one of those
+  resamples.
+
 ## v0.7.0
 
 - `quantile_stat_path()` computes the QPWY and QPSY monitoring statistics of
