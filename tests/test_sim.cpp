@@ -5,6 +5,7 @@
 // implementations in exuber's test suite.
 #include "exubercore/radf.hpp"
 #include "exubercore/sim.hpp"
+#include "../src/rng.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -55,6 +56,22 @@ arma::vec walk(int n, double drift) {
     y(t) = level;
   }
   return y;
+}
+
+std::string sci(double x) {
+  char buf[32];
+  std::snprintf(buf, sizeof buf, "%.2e", x);
+  return buf;
+}
+
+// exuber's unroot() with lag 0: the levels and their first lag.
+arma::mat unroot0(const arma::vec& y) {
+  arma::mat m(y.n_elem - 1, 2);
+  for (arma::uword t = 1; t < y.n_elem; ++t) {
+    m(t - 1, 0) = y(t);
+    m(t - 1, 1) = y(t - 1);
+  }
+  return m;
 }
 
 }  // namespace
@@ -154,6 +171,117 @@ int run() {
     }
     check(throws([&] { radf_gls_mc(n, minw, 5, 3, 1, 1); }), "radf_gls_mc: an unknown transform throws");
     check(throws([&] { radf_gls_mc(20, 19, 5, 0, 1, 1); }), "radf_gls_mc: min_win >= n - 1 throws");
+  }
+
+  {  // radf_wb_wls: shape, thread invariance, and the paths of radf_wb()
+    arma::vec sigma2(n - 1);
+    for (int t = 0; t < n - 1; ++t) sigma2(t) = 1.0 + 0.5 * std::sin(0.1 * t) + (t > n / 2 ? 2.0 : 0.0);
+    const int rows = 2 * (n - minw) + 3;
+    const arma::mat a = radf_wb_wls(y, sigma2, minw, 30, false, 5, 1);
+    const arma::mat b = radf_wb_wls(y, sigma2, minw, 30, false, 5, 4);
+    const arma::mat c = radf_wb_wls(y, sigma2, minw, 30, true, 5, 3);
+    check(a.n_rows == static_cast<arma::uword>(rows) && a.n_cols == 30u && same(a, b),
+          "radf_wb_wls: shape and thread invariance");
+    check(c.n_rows == a.n_rows + 1 && same(c.rows(0, rows - 1), a),
+          "radf_wb_wls with_sadf: one more row, the others unchanged");
+    const arma::mat wb = radf_wb(y, minw, 30, 0, 5, 1);
+    check(same(c.row(rows), wb.row(n - minw + 1)),
+          "radf_wb_wls with_sadf: the extra row is radf_wb()'s SADF for the same seed");
+    check(throws([&] { radf_wb_wls(y, sigma2.head(n - 2), minw, 5, false, 1, 1); }),
+          "radf_wb_wls: wrong sigma2 length throws");
+  }
+
+  {  // radf_common_mc: shape and thread invariance
+    const arma::mat a = radf_common_mc(n, 4, minw, 30, 9, 1);
+    const arma::mat b = radf_common_mc(n, 4, minw, 30, 9, 4);
+    check(a.n_rows == 2u * (n - minw) + 3 && a.n_cols == 30u && same(a, b),
+          "radf_common_mc: shape and thread invariance");
+    check(a.is_finite(), "radf_common_mc: finite statistics");
+    check(throws([&] { radf_common_mc(n, 1, minw, 5, 1, 1); }), "radf_common_mc: N < 2 throws");
+  }
+
+  {  // quantile_boundary_mc against a brute-force fit of every window,
+     // on the draws of the same replications
+    const int nn = 30, mw = 8;
+    const arma::vec delta = {0.3, 0.9};
+    for (int qpsy = 0; qpsy <= 1; ++qpsy) {
+      const arma::mat sim = quantile_boundary_mc(nn, mw, 3, delta, qpsy == 1, 11, 2);
+      double worst = 0.0;
+      for (int i = 0; i < 3; ++i) {
+        detail::Rng rng(11, i);
+        arma::vec e(nn - 1), v(nn - 1), x(nn - 1);
+        for (auto& z : e) z = rng.normal();
+        for (auto& z : v) z = rng.normal();
+        x(0) = 0.0;
+        for (int k = 1; k < nn - 1; ++k) x(k) = x(k - 1) + e(k - 1);
+        arma::vec best(2);
+        best.fill(-arma::datum::inf);
+        for (int hi = mw; hi <= nn - 1; ++hi) {
+          for (int lo = 0; lo <= (qpsy ? hi - mw : 0); ++lo) {
+            const arma::vec xb = x.subvec(lo, hi - 1) - arma::mean(x.subvec(lo, hi - 1));
+            const double s = std::sqrt(arma::dot(xb, xb));
+            const double q = arma::dot(xb, e.subvec(lo, hi - 1)) / s;
+            const double z = arma::dot(xb, v.subvec(lo, hi - 1)) / s;
+            for (int j = 0; j < 2; ++j) {
+              best(j) = std::max(best(j), delta(j) * q + std::sqrt(1 - delta(j) * delta(j)) * z);
+            }
+          }
+        }
+        worst = std::max(worst, arma::abs(best - sim.col(i)).max());
+      }
+      check(worst < 1e-10, std::string("quantile_boundary_mc ") + (qpsy ? "QPSY" : "QPWY") +
+                               " matches a brute-force fit of every window (max diff " +
+                               sci(worst) + ")");
+    }
+  }
+
+  {  // radf_common_mc against LAPACK's eigenvectors on the same panels
+    const int nn = 60, nc = 4, mw = 12;
+    const arma::mat sim = radf_common_mc(nn, nc, mw, 3, 21, 2);
+    double worst = 0.0;
+    for (int i = 0; i < 3; ++i) {
+      detail::Rng rng(21, i);
+      arma::mat panel(nn, nc);
+      for (int j = 0; j < nc; ++j) {
+        double level = 0.0;
+        for (int t = 0; t < nn; ++t) panel(t, j) = level += rng.normal();
+      }
+      const arma::mat xc = panel.each_row() - arma::mean(panel, 0);
+      arma::vec eigval;
+      arma::mat eigvec;
+      arma::eig_sym(eigval, eigvec, xc.t() * xc);
+      const arma::vec f = xc * eigvec.col(nc - 1);
+      const arma::vec plus = radf(unroot0(f), mw, 0), minus = radf(unroot0(-f), mw, 0);
+      worst = std::max(worst, std::min(arma::abs(plus - sim.col(i)).max(),
+                                       arma::abs(minus - sim.col(i)).max()));
+    }
+    check(worst < 1e-8, "radf_common_mc matches radf() on the LAPACK principal component (max diff " +
+                            sci(worst) + ")");
+  }
+
+  {  // quantile_boundary_mc
+    const arma::vec delta = {0.2, 0.5, 0.8, 1.0};
+    const arma::mat a = quantile_boundary_mc(n, minw, 40, delta, false, 4, 1);
+    const arma::mat b = quantile_boundary_mc(n, minw, 40, delta, false, 4, 4);
+    const arma::mat s = quantile_boundary_mc(n, minw, 40, delta, true, 4, 3);
+    check(a.n_rows == 4u && a.n_cols == 40u && same(a, b),
+          "quantile_boundary_mc QPWY: shape and thread invariance");
+    check(same(s, quantile_boundary_mc(n, minw, 40, delta, true, 4, 1)),
+          "quantile_boundary_mc QPSY: thread invariance");
+    check(arma::all(arma::vectorise(s >= a)),
+          "quantile_boundary_mc: QPSY's windows include QPWY's, so its supremum is no smaller");
+    // With delta = 1, U is the Dickey-Fuller functional Q alone, and QPWY's
+    // supremum over expanding windows is a sup-DF statistic: its 95%
+    // quantile at r0 = 0.1 is about 1.49 asymptotically (Phillips, Wu & Yu
+    // 2011). The bound is loose for n = 400.
+    const arma::mat big = quantile_boundary_mc(400, 40, 2000, arma::vec{1.0}, false, 12, 0);
+    const double q95 = arma::as_scalar(arma::quantile(big.row(0), arma::vec{0.95}));
+    check(std::abs(q95 - 1.49) < 0.25,
+          "quantile_boundary_mc: sup-DF 95% quantile " + std::to_string(q95) + " near 1.49");
+    check(throws([&] { quantile_boundary_mc(n, minw, 5, arma::vec{1.5}, false, 1, 1); }),
+          "quantile_boundary_mc: delta outside [-1, 1] throws");
+    check(throws([&] { quantile_boundary_mc(n, n, 5, delta, true, 1, 1); }),
+          "quantile_boundary_mc: min_win > n - 1 throws");
   }
 
   check(throws([&] { radf_mc(n, minw, 0, 0, 1, 1); }), "zero replications throw");
