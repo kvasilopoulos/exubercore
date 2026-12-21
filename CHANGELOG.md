@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.7.0
+
+- `quantile_stat_path()` computes the QPWY and QPSY monitoring statistics of
+  Wu, Shi & Wu (2025) on every window, on several threads. The fit on a
+  window is an exact linear quantile regression of y_t on (1, y_{t-1}): the
+  solution passes through two data points, and the search rotates the line
+  about one of them, then the other, until neither rotation lowers the check
+  loss, starting from the solution of the previous window. The density of
+  the differences comes from a Gaussian kernel with R's `bw.nrd0()`
+  bandwidth. The golden fixtures `tests/fixtures/golden/quant_*`, frozen from
+  exuber's R statistic paths (quantreg's `rq.fit(method = "br")` on every
+  window) on five series and three quantiles, agree to 1e-14.
+- `quantile_boundary_boot()` runs the bootstrap boundary of the same paper
+  (Algorithm 1): each replication resamples the demeaned differences,
+  cumulates them and returns the largest statistic of its path. `test_sim`
+  rebuilds a replication from its own stream.
+- At n = 400 a QPSY path takes 2.6 s on one thread, against 30 to 45 s in R.
+
 ## v0.6.0
 
 - Added `radf_wls()` in `radf.hpp`: the weighted (WLS) version of
