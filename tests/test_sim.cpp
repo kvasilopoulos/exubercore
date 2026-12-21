@@ -284,6 +284,37 @@ int run() {
           "quantile_boundary_mc: min_win > n - 1 throws");
   }
 
+  {  // quantile_stat_path and quantile_boundary_boot; the statistic itself
+     // is checked against R's rq.fit() in test_radf.
+    const int qn = 60, qw = 10;
+    const arma::vec qy = y.head(qn);
+    check(same(quantile_stat_path(qy, 0.3, qw, true, 1), quantile_stat_path(qy, 0.3, qw, true, 4)),
+          "quantile_stat_path QPSY: thread invariance");
+    for (int qpsy = 0; qpsy <= 1; ++qpsy) {
+      const std::string lab = qpsy ? "QPSY" : "QPWY";
+      const arma::vec a = quantile_boundary_boot(qy, 0.5, qw, 12, qpsy == 1, 7, 1);
+      const arma::vec b = quantile_boundary_boot(qy, 0.5, qw, 12, qpsy == 1, 7, 4);
+      check(a.n_elem == 12u && same(a, b), "quantile_boundary_boot " + lab + ": shape and thread invariance");
+      // Rebuild replication 5 from its own stream.
+      arma::vec u = arma::diff(qy);
+      u -= arma::mean(u);
+      detail::Rng rng(7, 5);
+      arma::vec ystar(qn, arma::fill::zeros);
+      for (int t = 1; t < qn; ++t) ystar(t) = ystar(t - 1) + u(static_cast<int>(rng.unif() * (qn - 1)));
+      const double expect = quantile_stat_path(ystar, 0.5, qw, qpsy == 1, 1).max();
+      check(a(5) == expect, "quantile_boundary_boot " + lab + ": replication 5 is the largest statistic of its path");
+    }
+    check(arma::all(quantile_boundary_boot(qy, 0.5, qw, 12, true, 7, 2) >=
+                    quantile_boundary_boot(qy, 0.5, qw, 12, false, 7, 2)),
+          "quantile_boundary_boot: QPSY's windows include QPWY's, so its largest value is no smaller");
+    check(quantile_boundary_boot(arma::vec(qn, arma::fill::ones), 0.5, qw, 3, false, 1, 1).has_nan(),
+          "quantile_boundary_boot: a flat series gives NaN");
+    check(throws([&] { quantile_stat_path(qy, 1.0, qw, false, 1); }), "quantile_stat_path: tau = 1 throws");
+    check(throws([&] { quantile_stat_path(qy, 0.5, 1, false, 1); }), "quantile_stat_path: min_win < 2 throws");
+    check(throws([&] { quantile_boundary_boot(qy, 0.5, qn, 5, false, 1, 1); }),
+          "quantile_boundary_boot: min_win > n - 1 throws");
+  }
+
   check(throws([&] { radf_mc(n, minw, 0, 0, 1, 1); }), "zero replications throw");
   check(throws([&] { radf_mc(20, 20, 5, 0, 1, 1); }), "a series too short for min_win throws");
   check(throws([&] { radf_wb(y, minw, 5, 3, 1, 1); }), "an unknown multiplier throws");

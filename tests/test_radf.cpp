@@ -8,7 +8,12 @@
 // <name>_input.csv is the series y, <name>_params.csv holds min_win and n,
 // and the output, in the layout of radf(), spells invalid entries NaN and
 // -Inf.
+//
+// The quant_* fixtures freeze the statistic paths of exuber's R
+// monitor_quantile() (quantreg's rq.fit(method = "br") on every window) for
+// quantile_stat_path(): <name>_params.csv holds min_win, tau and qpsy.
 #include "exubercore/radf.hpp"
+#include "exubercore/sim.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -145,6 +150,28 @@ bool run_wls_case(const std::string& fixtures_dir, const std::string& name) {
   return ok;
 }
 
+bool run_quant_case(const std::string& fixtures_dir, const std::string& name) {
+  auto input_rows = read_csv_matrix(fixtures_dir + "/" + name + "_input.csv");
+  auto params_rows = read_csv_matrix(fixtures_dir + "/" + name + "_params.csv");
+  auto output_rows = read_csv_matrix(fixtures_dir + "/" + name + "_output.csv");
+  arma::vec y(input_rows.size());
+  for (size_t i = 0; i < input_rows.size(); ++i) y(i) = input_rows[i][0];
+  const int min_win = static_cast<int>(params_rows[0][0]);
+  const double tau = params_rows[0][1];
+  const bool qpsy = params_rows[0][2] != 0.0;
+  arma::vec actual = exubercore::quantile_stat_path(y, tau, min_win, qpsy, 2);
+
+  bool ok = actual.n_elem == output_rows.size();
+  double worst = 0.0;
+  for (arma::uword i = 0; ok && i < actual.n_elem; ++i) {
+    worst = std::max(worst, std::fabs(actual(i) - output_rows[i][0]));
+  }
+  ok = ok && worst < 1e-9;
+  std::printf("[%s] %s: max_abs_diff=%.3e (n=%zu, min_win=%d, tau=%.2f)\n", ok ? "PASS" : "FAIL",
+              name.c_str(), worst, (size_t)y.n_elem, min_win, tau);
+  return ok;
+}
+
 } // namespace
 
 // radf_nested() must agree with radf() run separately on every prefix of
@@ -218,6 +245,11 @@ int main(int argc, char** argv) {
 
   for (const char* c : {"wls_rw", "wls_break", "wls_flat"}) {
     all_ok &= run_wls_case(fixtures_dir, c);
+  }
+
+  for (const char* c : {"quant_qpwy_rw", "quant_qpsy_rw", "quant_qpsy_bubble", "quant_qpwy_t3",
+                        "quant_qpsy_t3"}) {
+    all_ok &= run_quant_case(fixtures_dir, c);
   }
 
   all_ok &= run_nested_case(0, 6, 200);
