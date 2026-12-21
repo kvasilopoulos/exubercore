@@ -1,5 +1,39 @@
 # Changelog
 
+## v0.6.0
+
+- Added `radf_wls()` in `radf.hpp`: the weighted (WLS) version of
+  `radf_gls()`, the feasible BZ statistic of Harvey, Leybourne & Zu (2019),
+  whose supremum is their supBZ. Each observation is weighted by the inverse
+  of a variance estimate the caller supplies. It is a port of exuber's R
+  `wls_dfstat_grid()`, whose output on three series (a random walk, a
+  series with a volatility break, and one whose flat start makes the early
+  windows invalid) is frozen in `tests/fixtures/golden/wls_*`. The port
+  agrees with them to 1e-14.
+- Added three simulation loops to `sim.hpp`, with the seeding and threading
+  rules of v0.4.0:
+  - `radf_wb_wls()`, the wild bootstrap of `radf_wls()` behind the SBZ
+    critical values. Its paths are those of `radf_wb()` with normal
+    multipliers, the same paths for the same seed, and on request it adds
+    the SADF of `radf()` on each path, which the union test of the paper
+    needs.
+  - `radf_common_mc()`, the Monte Carlo of the common-bubble test of Chen,
+    Phillips & Shi (2023): `radf()` on the first principal component of N
+    independent random walks. The principal component comes from power
+    iteration written as plain loops, because Armadillo hands larger
+    products to BLAS and BLAS is not safe on worker threads with every
+    build (see v0.5.1).
+  - `quantile_boundary_mc()`, the null path suprema behind the QPWY and
+    QPSY monitoring boundaries of Wu, Shi & Wu (2025), from prefix sums
+    over every window.
+  The R and Python versions they replace took seconds to minutes at
+  n = 200 to 400. In R the QPSY boundary took 73 s at n = 400.
+- The random-number generator moved from `sim.cpp` to the internal header
+  `src/rng.hpp`, which is not installed. `test_sim` uses it to regenerate
+  the draws of a replication, and checks `quantile_boundary_mc()` against a
+  direct fit of every window (to 9e-16) and `radf_common_mc()` against
+  `radf()` on LAPACK's principal component (to 2e-13).
+
 ## v0.5.2
 
 - `radf.cpp` and `sim.cpp` turn off floating-point contraction with
