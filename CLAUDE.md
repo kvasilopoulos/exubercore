@@ -4,8 +4,9 @@ A standalone C++ library around one routine, `exubercore::radf()`, the
 recursive least-squares ADF, SADF, GSADF and BSADF statistic (Phillips, Shi
 & Yu 2015). `radf_nested()` serves the critical-value tables, `radf_gls()`
 is the no-intercept statistic of the time-transformed and sign-based tests
-(since v0.5.0), and `sim.hpp` holds the simulation loops behind the Monte
-Carlo and bootstrap critical values. It uses Armadillo and the standard library only and has no R or
+(since v0.5.0), `radf_wls()` is its weighted version for the SBZ test (since
+v0.6.0), and `sim.hpp` holds the simulation loops behind the Monte Carlo and
+bootstrap critical values. It uses Armadillo and the standard library only and has no R or
 Python dependency.
 [exuber](../exuber) calls it through Rcpp, and [pyexuber](../pyexuber) calls
 it through pybind11, fetching it with CMake `FetchContent` at a pinned tag.
@@ -50,7 +51,11 @@ give the same numbers. v0.5.0 added `radf_gls()` and its Monte Carlo
 `radf_gls_mc()` for the same reason: the R and Python versions built the
 whole (start, end) grid as n x n matrices for every replication, and the
 critical values of the sign-based and time-transformed tests took minutes
-at n = 800.
+at n = 800. v0.6.0 added `radf_wls()` and its bootstrap `radf_wb_wls()`
+(the SBZ test), the common-bubble Monte Carlo `radf_common_mc()` and the
+quantile monitoring boundary `quantile_boundary_mc()`, again because the R
+and Python loops were slow: at n = 400 the QPSY boundary took 73 s in R and
+over 8 minutes in Python.
 
 What a binding still does itself: argument checks and defaults, the
 deterministic fits that feed a bootstrap (the null AR fit of
@@ -62,11 +67,15 @@ Rules for the simulation code:
 - Each replication draws from its own generator, seeded from
   `(seed, replication)`. Never share a generator across replications, or the
   result starts to depend on the thread count. `test_sim` checks this.
-- Use the `Rng` class in `src/sim.cpp`, never `<random>` distributions:
+- Use the `Rng` class in `src/rng.hpp`, never `<random>` distributions:
   their output differs across standard libraries, which would break the
   match between exuber and pyexuber.
 - Nothing inside a worker may call into R or Python, print, or touch shared
   state. Exceptions are caught per thread and rethrown on the caller.
+- Nothing inside a worker may call BLAS or LAPACK, directly or through an
+  Armadillo product, inverse or decomposition: some builds (vcpkg's OpenBLAS
+  on Windows) are not safe on several threads. Write the linear algebra as
+  loops, as `radf()` and `first_pc()` in `sim.cpp` do.
 
 ## Methodology record: `../docs/`
 
