@@ -54,8 +54,8 @@ critical values of the sign-based and time-transformed tests took minutes
 at n = 800. v0.6.0 added `radf_wls()` and its bootstrap `radf_wb_wls()`
 (the SBZ test), the common-bubble Monte Carlo `radf_common_mc()` and the
 quantile monitoring boundary `quantile_boundary_mc()`, again because the R
-and Python loops were slow: at n = 400 the QPSY boundary took 73 s in R and
-over 8 minutes in Python.
+and Python loops were slow: at n = 400 the R simulation of the QPSY boundary
+took 24 s for 500 replications, and takes 0.1 s here on 8 threads.
 
 What a binding still does itself: argument checks and defaults, the
 deterministic fits that feed a bootstrap (the null AR fit of
