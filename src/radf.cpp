@@ -132,6 +132,61 @@ struct Maxima {
     add(j, i, t.first());
     add(j + 1, i, t.second());
   }
+  void finish(int) {}
+  void finish_pair(int) {}
+};
+
+// What radf_nested() keeps. The windows of sample size n are those that end
+// by its last observation and are at least minw(n) long, so its gsadf can be
+// read off the running maximum over starts at the moment the last start that
+// qualifies is done. i counts window ends from the end of the first window.
+struct NestedMaxima {
+  const arma::ivec& minw;
+  int n_obs, mmin;
+  int first_end;               // last observation of the smallest sample size
+  arma::ivec sizes;            // distinct minimum windows, ascending
+  std::vector<double> badf, over_starts;
+  std::vector<double> before;  // over_starts without the second start of a pair
+  std::vector<double> bsadf_max;  // per size: maximum of its bsadf so far
+  std::vector<double> gsadf;
+
+  NestedMaxima(const arma::ivec& minw_, int n_obs_, int first_end_)
+      : minw(minw_), n_obs(n_obs_), mmin(minw_.min()), first_end(first_end_),
+        sizes(arma::unique(minw_)),
+        badf(n_obs_ - mmin + 1), over_starts(badf.size(), -arma::datum::inf),
+        before(over_starts), bsadf_max(sizes.n_elem, -arma::datum::inf),
+        gsadf(minw_.n_elem, -arma::datum::inf) {}
+
+  EXUBERCORE_INLINE void add(int j, int i, double t) {
+    if (j == 0) badf[i] = t;
+    if (t > over_starts[i]) over_starts[i] = t;
+    if (j % 2 == 0) before[i] = over_starts[i];
+  }
+  EXUBERCORE_INLINE void add(int j, int i, Pair t) {
+    const double a = t.first(), b = t.second();
+    if (j == 0) badf[i] = a;
+    double m = over_starts[i];
+    m = a > m ? a : m;
+    before[i] = m;
+    over_starts[i] = b > m ? b : m;
+  }
+  void finish(int j) { settle(j, over_starts); }
+  void finish_pair(int j) {
+    settle(j, before);
+    settle(j + 1, over_starts);
+  }
+
+  // Start j is the last one whose window ending at e = j + size - 1 is at
+  // least size long, so bsadf(e) for that size is final.
+  void settle(int j, const std::vector<double>& maxima) {
+    for (arma::uword a = 0; a < sizes.n_elem; ++a) {
+      const int size = static_cast<int>(sizes(a)), e = j + size - 1;
+      if (e >= n_obs) break;
+      if (maxima[e - mmin + 1] > bsadf_max[a]) bsadf_max[a] = maxima[e - mmin + 1];
+      const int k = e - first_end;
+      if (k >= 0 && k < static_cast<int>(minw.n_elem) && minw(k) == size) gsadf[k] = bsadf_max[a];
+    }
+  }
 };
 
 // Running sums of the lag == 0 regression of d on (1, x), for one window
@@ -156,7 +211,8 @@ struct Sums {
   }
 };
 
-void windows_lag0(const double* x, const double* d, int start, int total, Maxima& out) {
+template <class Out>
+void windows_lag0(const double* x, const double* d, int start, int total, Out& out) {
   const int n = start + total - 1;
   // Window start j, for window ends e < end.
   const auto single = [&](int j, int end) {
@@ -178,8 +234,12 @@ void windows_lag0(const double* x, const double* d, int start, int total, Maxima
       s.add(x[e], d[e]);
       out.add(j, e - start + 1, s.tstat(T));
     }
+    out.finish_pair(j);
   }
-  if (j < total) single(j, n);
+  if (j < total) {
+    single(j, n);
+    out.finish(j);
+  }
 }
 
 // State of the lag > 0 regression for one or two window starts: the inverse
@@ -228,8 +288,8 @@ struct Regression {
   }
 };
 
-template <int nc>
-void windows_lag(const arma::mat& yxmat, const double* y, int start, int total, Maxima& out) {
+template <int nc, class Out>
+void windows_lag(const arma::mat& yxmat, const double* y, int start, int total, Out& out) {
   const int n = start + total - 1;
   const double* x[nc];
   for (int a = 0; a < nc; ++a) x[a] = yxmat.colptr(a + 1);
@@ -278,12 +338,17 @@ void windows_lag(const arma::mat& yxmat, const double* y, int start, int total, 
       s.add(xe, y[e]);
       out.add(j, e - start + 1, s.tstat(T));
     }
+    out.finish_pair(j);
   }
-  if (j < total) single(j, n);
+  if (j < total) {
+    single(j, n);
+    out.finish(j);
+  }
 }
 
 // The same for any number of regressors, one window start at a time.
-void windows_any_lag(const arma::mat& yxmat, const double* y, int start, int total, Maxima& out) {
+template <class Out>
+void windows_any_lag(const arma::mat& yxmat, const double* y, int start, int total, Out& out) {
   const int nc = yxmat.n_cols - 1;
   const arma::mat x = yxmat.cols(1, nc);
   std::vector<double> xtx(nc * nc), xty(nc), g(nc * nc), l(nc * nc), m(nc * nc), b(nc), gx(nc), xe(nc);
@@ -325,6 +390,33 @@ void windows_any_lag(const arma::mat& yxmat, const double* y, int start, int tot
       }
       out.add(j, T - start + j, b[1] / std::sqrt(ssr / (T - nc) * g[1 * nc + 1]));
     }
+    out.finish(j);
+  }
+}
+
+// The t-statistic of every window [j, e] with at least start observations.
+// Running cross-products make each window cost O(1) (lag == 0) or O(nc^2)
+// (lag > 0), the residual vector is never re-formed, and the whole grid
+// takes O(n^2) where refitting every window takes O(n^3).
+template <class Out>
+void all_windows(const arma::mat& yxmat, int start, int lag, Out& out) {
+  const int total = static_cast<int>(yxmat.n_rows) - start + 1;
+  if (lag == 0) {
+    const arma::vec d = yxmat.col(0) - yxmat.col(1);  // regress dy on (1, y_{t-1}): t on gamma = beta - 1
+    windows_lag0(yxmat.colptr(1), d.memptr(), start, total, out);
+    return;
+  }
+  // Regress dy on (1, y_{t-1}, dy lags). The t-statistic is the same as
+  // for y on the same regressors (gamma = beta - 1), but SSR = dy'dy - b'X'dy
+  // is no longer a difference of two nearly equal O(y^2) sums when y has
+  // large levels.
+  const arma::vec y = yxmat.col(0) - yxmat.col(2);
+  switch (yxmat.n_cols - 1) {  // regressors (the first column is y): lags 1 to 4
+    case 3: windows_lag<3>(yxmat, y.memptr(), start, total, out); break;
+    case 4: windows_lag<4>(yxmat, y.memptr(), start, total, out); break;
+    case 5: windows_lag<5>(yxmat, y.memptr(), start, total, out); break;
+    case 6: windows_lag<6>(yxmat, y.memptr(), start, total, out); break;
+    default: windows_any_lag(yxmat, y.memptr(), start, total, out);
   }
 }
 
@@ -341,33 +433,11 @@ arma::vec radf(const arma::mat& yxmat, int min_win, int lag) {
     throw std::invalid_argument("yxmat must have at least lag + 2 columns when lag > 0");
   }
 
-  const int start = min_win;
-  const int total = static_cast<int>(yxmat.n_rows) - start + 1;
+  const int total = static_cast<int>(yxmat.n_rows) - min_win + 1;
   arma::vec badf(total), bsadf(total);
   bsadf.fill(-arma::datum::inf);
   Maxima out{badf.memptr(), bsadf.memptr()};
-
-  // Every branch keeps running cross-products, so each window costs O(1)
-  // (lag == 0) or O(nc^2) (lag > 0) and the residual vector is never
-  // re-formed. This is the same closed-form SSR that radf_nested() uses, and
-  // it brings the whole grid from O(n^3) down to O(n^2).
-  if (lag == 0) {
-    const arma::vec d = yxmat.col(0) - yxmat.col(1);  // regress dy on (1, y_{t-1}): t on gamma = beta - 1
-    windows_lag0(yxmat.colptr(1), d.memptr(), start, total, out);
-  } else {
-    // Regress dy on (1, y_{t-1}, dy lags). The t-statistic is the same as
-    // for y on the same regressors (gamma = beta - 1), but SSR = dy'dy - b'X'dy
-    // is no longer a difference of two nearly equal O(y^2) sums when y has
-    // large levels.
-    const arma::vec y = yxmat.col(0) - yxmat.col(2);
-    switch (yxmat.n_cols - 1) {  // regressors (the first column is y): lags 1 to 4
-      case 3: windows_lag<3>(yxmat, y.memptr(), start, total, out); break;
-      case 4: windows_lag<4>(yxmat, y.memptr(), start, total, out); break;
-      case 5: windows_lag<5>(yxmat, y.memptr(), start, total, out); break;
-      case 6: windows_lag<6>(yxmat, y.memptr(), start, total, out); break;
-      default: windows_any_lag(yxmat, y.memptr(), start, total, out);
-    }
-  }
+  all_windows(yxmat, min_win, lag, out);
 
   arma::vec results(2*total+3);
   results.rows(0, total-1) = badf;
@@ -401,112 +471,13 @@ arma::vec radf_nested(const arma::mat& yxmat, const arma::ivec& minw, int n_min,
     }
   }
 
-  // Distinct window sizes, so that the prefix maximum for each m is tracked
-  // only once.
-  arma::ivec ms = arma::unique(minw);
-  const int M = static_cast<int>(ms.n_elem);
-  std::vector<int> m_index(minw.max() + 1, -1);
-  for (int a = 0; a < M; ++a) m_index[ms(a)] = a;
+  NestedMaxima maxima(minw, R, n_min - 2 - lag);
+  all_windows(yxmat, mmin, lag, maxima);
 
-  arma::vec w0(R);  w0.fill(arma::datum::nan);
-  // pmax(e) = max over starts j' <= j (so far) of W(j', e).
-  arma::vec pmax(R);  pmax.fill(-arma::datum::inf);
-  // gm(a, e) = W with window >= ms(a) ending at e, maximised over starts,
-  // which is the bsadf sequence for window ms(a).
-  arma::mat gm(M, R);  gm.fill(-arma::datum::inf);
-
-  if (lag == 0) {
-    // Same parametrisation as radf(): dy on the regressors, with the
-    // t-statistic on gamma = beta - 1.
-    const arma::vec x = yxmat.col(1);
-    const arma::vec y = yxmat.col(0) - x;
-    for (int j = 0; j + mmin - 1 < R; ++j) {
-      double sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0;
-      for (int e = j; e < R; ++e) {
-        sx += x(e); sy += y(e); sxx += x(e) * x(e); sxy += x(e) * y(e); syy += y(e) * y(e);
-        const int T = e - j + 1;
-        if (T < mmin) continue;
-        const double sxx_c = sxx - sx * sx / T;
-        const double sxy_c = sxy - sx * sy / T;
-        const double syy_c = syy - sy * sy / T;
-        const double gamma = sxy_c / sxx_c;
-        const double ssr = syy_c - gamma * sxy_c;
-        const double t = gamma / std::sqrt(ssr / (T - 2) / sxx_c);
-        if (j == 0) w0(e) = t;
-        if (t > pmax(e)) pmax(e) = t;
-      }
-      for (int a = 0; a < M; ++a) {
-        const int e = j + ms(a) - 1;
-        if (e < R) gm(a, e) = pmax(e);
-      }
-    }
-  } else {
-    // We use plain arrays and hand-written nc x nc updates. The work per
-    // window is a handful of tiny matrix-vector products, and the heap
-    // allocations and BLAS calls of Armadillo temporaries cost more than the
-    // arithmetic itself.
-    const arma::mat x = yxmat.cols(1, nc);
-    const arma::vec y = yxmat.col(0) - yxmat.col(2);  // dy, as in radf()
-    std::vector<double> xtx(nc * nc), xty(nc), g(nc * nc), l(nc * nc), m(nc * nc), b(nc), gx(nc), xe(nc);
-    for (int j = 0; j + mmin - 1 < R; ++j) {
-      std::fill(xtx.begin(), xtx.end(), 0.0);
-      std::fill(xty.begin(), xty.end(), 0.0);
-      double yty = 0;
-      for (int e = j; e < R; ++e) {
-        for (int a = 0; a < nc; ++a) xe[a] = x(e, a);
-        const double ye = y(e);
-        for (int a = 0; a < nc; ++a) {
-          xty[a] += xe[a] * ye;
-          for (int c = 0; c < nc; ++c) xtx[a * nc + c] += xe[a] * xe[c];
-        }
-        yty += ye * ye;
-        const int T = e - j + 1;
-        if (T < mmin) continue;
-        if (T == mmin) {
-          inv_spd(xtx.data(), nc, g.data(), l.data(), m.data());
-        } else {
-          // Sherman-Morrison rank-1 update of (X'X)^-1, as radf() does.
-          double denom = 1.0;
-          for (int a = 0; a < nc; ++a) {
-            double acc = 0;
-            for (int c = 0; c < nc; ++c) acc += g[a * nc + c] * xe[c];
-            gx[a] = acc;
-            denom += xe[a] * acc;
-          }
-          for (int a = 0; a < nc; ++a)
-            for (int c = 0; c < nc; ++c) g[a * nc + c] -= gx[a] * gx[c] / denom;
-        }
-        double ssr = yty;
-        for (int a = 0; a < nc; ++a) {
-          double acc = 0;
-          for (int c = 0; c < nc; ++c) acc += g[a * nc + c] * xty[c];
-          b[a] = acc;
-          ssr -= acc * xty[a];
-        }
-        const double t = b[1] / std::sqrt(ssr / (T - nc) * g[1 * nc + 1]);
-        if (j == 0) w0(e) = t;
-        if (t > pmax(e)) pmax(e) = t;
-      }
-      for (int a = 0; a < M; ++a) {
-        const int e = j + ms(a) - 1;
-        if (e < R) gm(a, e) = pmax(e);
-      }
-    }
-  }
-
-  // gsadf for n is the supremum, over ends e <= R_n - 1, of the window-m(n)
-  // bsadf.
-  for (int a = 0; a < M; ++a) {
-    for (int e = 1; e < R; ++e) {
-      if (gm(a, e - 1) > gm(a, e)) gm(a, e) = gm(a, e - 1);
-    }
-  }
   arma::vec out(R + K);
-  out.rows(0, R - 1) = w0;
-  for (int k = 0; k < K; ++k) {
-    const int Rn = n_min + k - 1 - lag;
-    out(R + k) = gm(m_index[minw(k)], Rn - 1);
-  }
+  out.head(mmin - 1).fill(arma::datum::nan);  // no window ends this early
+  std::copy(maxima.badf.begin(), maxima.badf.end(), out.begin() + mmin - 1);
+  std::copy(maxima.gsadf.begin(), maxima.gsadf.end(), out.begin() + R);
   return out;
 }
 

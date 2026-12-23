@@ -10,7 +10,12 @@
   known at compile time for lags 1 to 4, only the upper triangle of
   (X'X)^-1 is updated, and the matrix of all t-statistics is replaced by
   running maxima. Lags above 4 run one window start at a time and gain about
-  20%. `radf_nested()` keeps its loops.
+  20%.
+- `radf_nested()` runs on the same loops as `radf()` and is also
+  bit-identical to v0.7.0 with GCC on x86-64. It no longer stores a matrix
+  of maxima for every distinct minimum window. On 14 threads a path of
+  length 4000 is about 2 times faster at lag 0 and 5 to 6 times faster at
+  lags 1 to 4.
 - `quantile_stat_path()` and `quantile_boundary_boot()` could stop at a line
   that is not the quantile-regression solution when three or more points lie
   on it. Tied first differences cause this, and a bootstrap resample always
