@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `radf()` is about 2 to 5 times faster for lags 0 to 4, and every value it
+  returns is bit-identical to v0.7.0 with GCC on x86-64. At n = 1000 with
+  one lag a call takes 6 ms where it took 28 to 35 ms. Two neighbouring
+  window starts advance together (with SSE2 on x86-64, and with plain
+  doubles on other processors such as ARM), the number of regressors is
+  known at compile time for lags 1 to 4, only the upper triangle of
+  (X'X)^-1 is updated, and the matrix of all t-statistics is replaced by
+  running maxima. Lags above 4 run one window start at a time and gain about
+  20%. `radf_nested()` keeps its loops.
 - `quantile_stat_path()` and `quantile_boundary_boot()` could stop at a line
   that is not the quantile-regression solution when three or more points lie
   on it. Tied first differences cause this, and a bootstrap resample always
