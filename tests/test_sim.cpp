@@ -146,6 +146,14 @@ int run() {
           "radf_sb: shape and thread invariance");
     check(throws([&] { radf_sb(panel, res.rows(1, nres - 1), coef, init, minw, lag, 30, 3, 1); }),
           "radf_sb: wrong residual length throws");
+
+    // Sieve of order 0 without centring: each path is a walk of drawn steps
+    const arma::mat steps(n - 1, nc, arma::fill::ones);
+    const arma::mat s0 = radf_sb(panel, steps, arma::zeros(nc, 1), arma::mat(nc, 0), minw, lag, 5,
+                                 3, 1, false);
+    check(s0.n_rows == static_cast<arma::uword>(n - minw - lag), "radf_sb: sieve order 0");
+    const arma::mat u = radf_sb(panel, res, coef, init, minw, lag, 30, 3, 1, false);
+    check(!same(a, u), "radf_sb: center = false changes the paths");
   }
 
   {  // radf_gls_mc: thread invariance, shape, and the published right tails

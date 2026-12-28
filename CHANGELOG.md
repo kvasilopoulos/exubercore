@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `radf_sb()` reads the order of the sieve autoregression from `coef`, so it
+  need not be `lag + 1`, and has a new last argument `center`. The default
+  `true` centers each resample of residuals as before. Existing calls return
+  the same values. A sieve of order `lag` with `center = false` is the
+  bootstrap of Appendix B of Pavlidis et al. (2016).
 - `radf()` is about 2 to 5 times faster for lags 0 to 4, and every value it
   returns is bit-identical to v0.7.0 with GCC on x86-64. At n = 1000 with
   one lag a call takes 6 ms where it took 28 to 35 ms. Two neighbouring
