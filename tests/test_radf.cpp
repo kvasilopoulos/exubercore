@@ -174,6 +174,32 @@ bool run_quant_case(const std::string& fixtures_dir, const std::string& name) {
   return ok;
 }
 
+// The statistics do not depend on the level of the series. The path is a
+// random walk on a grid of 1/1024, so adding 1e7 is exact and any difference
+// comes from radf() itself.
+bool run_level_case(int lag) {
+  arma::arma_rng::set_seed(1);
+  const int n = 200;
+  const arma::vec y = arma::round(arma::cumsum(arma::randn<arma::vec>(n)) * 1024.0) / 1024.0;
+  const auto regressors = [&](double level) {
+    const int rows = n - 1 - lag;
+    arma::mat m(rows, lag == 0 ? 2 : 3 + lag, arma::fill::ones);
+    for (int r = 0; r < rows; ++r) {
+      const int t = r + lag + 1;
+      m(r, 0) = y(t) + level;
+      m(r, lag == 0 ? 1 : 2) = y(t - 1) + level;
+      for (int k = 1; k <= lag; ++k) m(r, 2 + k) = y(t - k) - y(t - k - 1);
+    }
+    return m;
+  };
+  const arma::vec a = exubercore::radf(regressors(0), 30, lag);
+  const arma::vec b = exubercore::radf(regressors(1e7), 30, lag);
+  const double worst = arma::abs(a - b).max();
+  const bool ok = worst < 1e-9;
+  std::printf("[%s] level shift lag %d: max_abs_diff=%.3e\n", ok ? "PASS" : "FAIL", lag, worst);
+  return ok;
+}
+
 } // namespace
 
 // radf_nested() must agree with radf() run separately on every prefix of
@@ -258,6 +284,8 @@ int main(int argc, char** argv) {
   all_ok &= run_nested_case(1, 8, 200);
   all_ok &= run_nested_case(2, 10, 150);
   all_ok &= run_nested_case(4, 16, 150);
+
+  for (int lag : {0, 1, 2, 5}) all_ok &= run_level_case(lag);
 
   return all_ok ? 0 : 1;
 }

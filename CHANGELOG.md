@@ -2,13 +2,20 @@
 
 ## Unreleased
 
+- `radf()` and `radf_nested()` measure the lagged level from its first
+  observation. Every regression has an intercept, so the statistics are the
+  same in exact arithmetic, but the sums of squares no longer lose the digits
+  that a large level takes up. Adding 1e7 to a random walk of 200
+  observations used to move the statistics by up to 0.009 without lags and
+  0.027 with five lags, and now leaves them unchanged. Other values change
+  in the last digits only, and the golden fixtures agree as before.
 - `radf_sb()` reads the order of the sieve autoregression from `coef`, so it
   need not be `lag + 1`, and has a new last argument `center`. The default
   `true` centers each resample of residuals as before. Existing calls return
   the same values. A sieve of order `lag` with `center = false` is the
   bootstrap of Appendix B of Pavlidis et al. (2016).
-- `radf()` is about 2 to 5 times faster for lags 0 to 4, and every value it
-  returns is bit-identical to v0.7.0 with GCC on x86-64. At n = 1000 with
+- `radf()` is about 2 to 5 times faster for lags 0 to 4. The faster loops
+  alone return values bit-identical to v0.7.0 with GCC on x86-64. At n = 1000 with
   one lag a call takes 6 ms where it took 28 to 35 ms. Two neighbouring
   window starts advance together (with SSE2 on x86-64, and with plain
   doubles on other processors such as ARM), the number of regressors is
@@ -16,8 +23,8 @@
   (X'X)^-1 is updated, and the matrix of all t-statistics is replaced by
   running maxima. Lags above 4 run one window start at a time and gain about
   20%.
-- `radf_nested()` runs on the same loops as `radf()` and is also
-  bit-identical to v0.7.0 with GCC on x86-64. It no longer stores a matrix
+- `radf_nested()` runs on the same loops as `radf()` and its loops
+  are also bit-identical to v0.7.0 with GCC on x86-64. It no longer stores a matrix
   of maxima for every distinct minimum window. On 14 threads a path of
   length 4000 is about 2 times faster at lag 0 and 5 to 6 times faster at
   lags 1 to 4.
